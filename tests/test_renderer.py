@@ -1,5 +1,7 @@
 """Tests for the mathematical graphing engine."""
 import math
+import sys
+from types import SimpleNamespace
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -190,3 +192,15 @@ def test_raster_backend_flag_consistent(tmp_path):
     else:
         with pytest.raises(RasterBackendUnavailable):
             svg_to_png('<svg></svg>')
+
+
+def test_raster_output_path_uses_cairosvg_write_to(monkeypatch, tmp_path):
+    received = {}
+
+    def fake_svg2png(**kwargs):
+        received.update(kwargs)
+
+    monkeypatch.setitem(sys.modules, "cairosvg", SimpleNamespace(svg2png=fake_svg2png))
+    destination = tmp_path / "preview.png"
+    assert svg_to_png("<svg/>", path=destination) == b""
+    assert received["write_to"] == str(destination)

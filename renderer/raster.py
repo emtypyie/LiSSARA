@@ -11,6 +11,7 @@ skip gracefully if the native backend is missing.
 """
 from __future__ import annotations
 
+import os
 from typing import Optional
 
 
@@ -78,7 +79,7 @@ def svg_to_png(
     if height is not None:
         kwargs["output_height"] = height
     if path is not None:
-        kwargs["write_to"] = path
+        kwargs["write_to"] = os.fspath(path)
 
     try:
         png_data = cairosvg.svg2png(bytestring=svg_content.encode("utf-8"), **kwargs)
