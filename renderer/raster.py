@@ -78,7 +78,7 @@ def svg_to_png(
     if height is not None:
         kwargs["output_height"] = height
     if path is not None:
-        kwargs["output_path"] = path
+        kwargs["write_to"] = path
 
     try:
         png_data = cairosvg.svg2png(bytestring=svg_content.encode("utf-8"), **kwargs)

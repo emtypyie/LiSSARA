@@ -177,12 +177,16 @@ def test_render_scene_svg_from_dict():
 
 
 # raster optional
-def test_raster_backend_flag_consistent():
+def test_raster_backend_flag_consistent(tmp_path):
     flag = has_raster_backend()
     if flag:
         # try a tiny svg
-        png = svg_to_png('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#fff"/></svg>')
+        svg = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#fff"/></svg>'
+        png = svg_to_png(svg)
         assert isinstance(png, bytes) and len(png) > 0
+        destination = tmp_path / "raster.png"
+        assert svg_to_png(svg, path=str(destination)) == b""
+        assert destination.read_bytes() == png
     else:
         with pytest.raises(RasterBackendUnavailable):
             svg_to_png('<svg></svg>')
