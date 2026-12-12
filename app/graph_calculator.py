@@ -35,10 +35,8 @@ from pathlib import Path
 import cv2
 from PySide6.QtCore import (Qt, QEvent, QObject, QByteArray, QPoint, QPointF, QRect, QRectF, QSize,
                             QStandardPaths, QThread, QTimer, QUrl, Signal)
-from PySide6.QtGui import (QColor, QFont, QFontDatabase, QIcon, QImage, QPainter,
-                          QPainterPath, QPen, QPixmap, QTransform)
-from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
-from PySide6.QtMultimediaWidgets import QVideoWidget
+from PySide6.QtGui import (QColor, QDesktopServices, QFont, QFontDatabase, QIcon, QImage,
+                          QPainter, QPainterPath, QPen, QPixmap, QTransform)
 from PySide6.QtWidgets import (QApplication, QColorDialog, QComboBox, QFileDialog,
                               QDialog, QFrame, QGraphicsDropShadowEffect, QGraphicsEllipseItem,
                               QGraphicsItem, QGraphicsPathItem,
@@ -2176,6 +2174,15 @@ class LissaraGraphCalculator(QMainWindow):
             f"or drop another image")
 
     def _play_rendered_clip(self, path: Path):
+        try:
+            from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+            from PySide6.QtMultimediaWidgets import QVideoWidget
+        except (ImportError, OSError):
+            if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.resolve()))):
+                QMessageBox.warning(self, "Could not play clip",
+                                    f"The clip was saved to:\n{path}")
+            return
+
         dialog = QDialog(self)
         dialog.setWindowTitle(f"LiSSARA · {path.name}")
         dialog.resize(900, 600)
