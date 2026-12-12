@@ -32,12 +32,15 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
+import cv2
 from PySide6.QtCore import (Qt, QEvent, QObject, QByteArray, QPoint, QPointF, QRect, QRectF, QSize,
-                            QStandardPaths, QThread, QTimer, Signal)
+                            QStandardPaths, QThread, QTimer, QUrl, Signal)
 from PySide6.QtGui import (QColor, QFont, QFontDatabase, QIcon, QImage, QPainter,
                           QPainterPath, QPen, QPixmap, QTransform)
+from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (QApplication, QColorDialog, QComboBox, QFileDialog,
-                              QFrame, QGraphicsDropShadowEffect, QGraphicsEllipseItem,
+                              QDialog, QFrame, QGraphicsDropShadowEffect, QGraphicsEllipseItem,
                               QGraphicsItem, QGraphicsPathItem,
                               QGraphicsPixmapItem, QGraphicsScene, QGraphicsView,
                               QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
@@ -52,6 +55,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 APP_NAME = "LiSSARA Core"
+VIDEO_SUFFIXES = {".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v"}
 
 #: Soft, layered palette.  Nothing in the workspace is pure white: the canvas is
 #: the lightest surface, panels sit a step darker, and cards a half step above
@@ -180,7 +184,6 @@ SASH_ACTIVE = QColor("#4a7fd6")
 def svg_icon(svg: str, size: int = 18, color: str = "#4d5561") -> QIcon:
     """Render an inline SVG glyph into a crisp, scaled QIcon."""
     try:
-        from PySide6.QtCore import QSize
         from PySide6.QtSvg import QSvgRenderer
 
         pixmap = QPixmap(size, size)
@@ -834,6 +837,7 @@ class GraphView(QGraphicsView):
 
 class ReconstructionWorker(QObject):
     finished = Signal(str, str)
+    progress = Signal(int, int)
 
     def __init__(self, image_path: str, output_dir: Path):
         super().__init__()
@@ -842,8 +846,12 @@ class ReconstructionWorker(QObject):
 
     def run(self):
         try:
-            from scripts.run_edge_reconstruction import run_reconstruction
-            run_reconstruction(self.image_path, self.output_dir, write_png=False)
+            if Path(self.image_path).suffix.lower() in VIDEO_SUFFIXES:
+                from lissara_vectorization.video import render_video
+                render_video(self.image_path, self.output_dir, progress=self.progress.emit)
+            else:
+                from scripts.run_edge_reconstruction import run_reconstruction
+                run_reconstruction(self.image_path, self.output_dir, write_png=False)
             self.finished.emit(str(self.output_dir), "")
         except Exception:
             self.finished.emit("", traceback.format_exc())
@@ -1162,7 +1170,7 @@ class DropZone(QLabel):
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setWordWrap(True)
         self.setMinimumHeight(112)
-        self.setText("Drop an image here\nPNG · JPEG · BMP · WebP · TIFF")
+        self.setText("Drop an image or video here\nImages · MP4 · MOV · MKV · AVI")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
     def dragEnterEvent(self, event):
@@ -1407,6 +1415,7 @@ class LissaraGraphCalculator(QMainWindow):
         self.path_tree_items: dict[str, QTreeWidgetItem] = {}
         self.layers: dict[str, QToolButton] = {}
         self.input_path: str | None = None
+        self.input_is_video = False
         self.output_dir: Path | None = None
         self.scene_data: dict = {}
         self.image_width = self.image_height = 0
@@ -1551,7 +1560,7 @@ class LissaraGraphCalculator(QMainWindow):
         self.export_icon_button.clicked.connect(self._toggle_export_panel)
         left.addWidget(self.export_icon_button)
         left.addWidget(self._nav_separator())
-        self.upload_button = QPushButton("Upload Image")
+        self.upload_button = QPushButton("Upload Media")
         self.upload_button.setObjectName("primaryButton")
         self.upload_button.setIcon(svg_icon(UPLOAD_ICON_SVG, size=16, color="#12161d"))
         self.upload_button.setIconSize(QSize(15, 15))
@@ -1714,7 +1723,7 @@ class LissaraGraphCalculator(QMainWindow):
         layout.setContentsMargins(14, 14, 14, 14)
         layout.setSpacing(9)
         header = QHBoxLayout()
-        title = QLabel("Upload Image")
+        title = QLabel("Upload Media")
         title.setObjectName("drawerTitle")
         header.addWidget(title)
         header.addStretch(1)
@@ -1736,7 +1745,7 @@ class LissaraGraphCalculator(QMainWindow):
         actions.setSpacing(6)
         self.choose_file_button = QPushButton("Choose File")
         self.choose_file_button.setObjectName("drawerAction")
-        self.choose_file_button.setToolTip("Choose an image file from disk")
+        self.choose_file_button.setToolTip("Choose an image or video file from disk")
         self.choose_file_button.clicked.connect(self._choose_image)
         actions.addWidget(self.choose_file_button)
         self.paste_button = QPushButton("Paste Image")
@@ -2002,8 +2011,8 @@ class LissaraGraphCalculator(QMainWindow):
 
     def _choose_image(self):
         path, _ = QFileDialog.getOpenFileName(
-            self, "Choose an image", "",
-            "Images (*.png *.jpg *.jpeg *.bmp *.webp *.tif *.tiff)")
+            self, "Choose an image or video", "",
+            "Media (*.png *.jpg *.jpeg *.bmp *.webp *.tif *.tiff *.mp4 *.mov *.mkv *.avi *.webm *.m4v)")
         if path:
             self._load_input(path)
 
@@ -2026,15 +2035,31 @@ class LissaraGraphCalculator(QMainWindow):
 
     def _update_upload_panel(self):
         if not self.input_path:
-            self.upload_filename.setText("No image loaded")
+            self.upload_filename.setText("No media loaded")
             self.upload_dimensions.setText("")
             self.upload_preview.setPixmap(QPixmap())
             self.upload_analyse_button.setEnabled(False)
-            self.upload_status.setText("Paste, drop or choose an image to begin.")
+            self.upload_status.setText("Paste, drop or choose an image or video to begin.")
             return
-        image = QImage(self.input_path)
+        if self.input_is_video:
+            capture = cv2.VideoCapture(self.input_path)
+            ok, frame = capture.read()
+            frames = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
+            fps = capture.get(cv2.CAP_PROP_FPS)
+            capture.release()
+            if not ok:
+                self.upload_status.setText("Could not read the video preview.")
+                return
+            height, width = frame.shape[:2]
+            image = QImage(frame.data, width, height, frame.strides[0],
+                           QImage.Format.Format_BGR888).copy()
+            duration = frames / fps if fps > 0 else 0
+            self.upload_dimensions.setText(
+                f"{width} × {height} px · {duration:.1f} s · source audio retained")
+        else:
+            image = QImage(self.input_path)
+            self.upload_dimensions.setText(f"{image.width()} × {image.height()} px")
         self.upload_filename.setText(Path(self.input_path).name)
-        self.upload_dimensions.setText(f"{image.width()} × {image.height()} px")
         pixmap = QPixmap.fromImage(image)
         if pixmap.isNull():
             self.upload_preview.setPixmap(QPixmap())
@@ -2044,16 +2069,31 @@ class LissaraGraphCalculator(QMainWindow):
                               Qt.AspectRatioMode.KeepAspectRatio,
                               Qt.TransformationMode.SmoothTransformation))
         self.upload_analyse_button.setEnabled(True)
-        self.upload_status.setText("Ready · click Analyse Image")
+        self.upload_analyse_button.setText("Render Clip" if self.input_is_video else "Analyse Image")
+        self.upload_status.setText("Ready · click Render Clip" if self.input_is_video
+                                   else "Ready · click Analyse Image")
 
     def _load_input(self, path: str):
-        if not QImage(path).isNull():
+        image = QImage(path)
+        suffix = Path(path).suffix.lower()
+        is_video = suffix in VIDEO_SUFFIXES
+        valid_video = False
+        if is_video:
+            capture = cv2.VideoCapture(path)
+            valid_video = capture.isOpened()
+            capture.release()
+        if not image.isNull() or valid_video:
             self.input_path = str(Path(path).resolve())
+            self.input_is_video = is_video
             self._update_upload_panel()
-            self.status.setText(f"Image ready · {Path(path).name} · Click Analyse")
+            self.status.setText(
+                f"{'Video' if is_video else 'Image'} ready · {Path(path).name} · "
+                f"Click {'Render Clip' if is_video else 'Analyse'}")
             self.analyse_button.setEnabled(True)
+            self.analyse_button.setText("Render Clip" if is_video else "Analyse")
         else:
-            QMessageBox.warning(self, "Could not open image", "Choose a supported image file.")
+            QMessageBox.warning(self, "Could not open media",
+                                "Choose a supported image or video file.")
 
     def dragEnterEvent(self, event):
         if event.mimeData().hasUrls() and any(url.isLocalFile() for url in event.mimeData().urls()):
@@ -2081,7 +2121,7 @@ class LissaraGraphCalculator(QMainWindow):
         if not self.input_path:
             self.upload_panel.setVisible(True)
             self._refresh_splitter_sizes()
-            message = "Choose an image to analyse · upload panel opened"
+            message = "Choose an image or video to render · upload panel opened"
             self.status.setText(message)
             self.upload_status.setText(message)
             return
@@ -2091,20 +2131,30 @@ class LissaraGraphCalculator(QMainWindow):
             output_root = data_root / "outputs" / "gui_runs"
         else:
             output_root = ROOT / "outputs" / "gui_runs"
-        out = output_root / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        run_dir = output_root / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        out = run_dir / "rendered.mp4" if self.input_is_video else run_dir
         self.output_dir = out
         self._set_busy(True)
-        self.status.setText("Analysing · tracing contours and fitting cubic Bézier paths…")
-        self.upload_status.setText("Analysing · tracing contours and fitting cubic Bézier paths…")
+        progress = "Rendering clip frame by frame · preserving source audio…" if self.input_is_video else \
+            "Analysing · tracing contours and fitting cubic Bézier paths…"
+        self.status.setText(progress)
+        self.upload_status.setText(progress)
         self._thread = QThread(self)
         self._worker = ReconstructionWorker(self.input_path, out)
         self._worker.moveToThread(self._thread)
         self._thread.started.connect(self._worker.run)
+        self._worker.progress.connect(self._clip_progress)
         self._worker.finished.connect(self._analysis_finished)
         self._worker.finished.connect(self._thread.quit)
         self._thread.finished.connect(self._worker.deleteLater)
         self._thread.finished.connect(self._thread.deleteLater)
         self._thread.start()
+
+    def _clip_progress(self, current: int, total: int):
+        percent = min(100, round(100 * current / total)) if total else 0
+        message = f"Rendering clip · frame {current:,} of {total:,} ({percent}%)"
+        self.status.setText(message)
+        self.upload_status.setText(message)
 
     def _analysis_finished(self, output_dir: str, error: str):
         self._set_busy(False)
@@ -2113,11 +2163,45 @@ class LissaraGraphCalculator(QMainWindow):
             self.upload_status.setText("Analysis failed · see the error dialog")
             QMessageBox.critical(self, "Analysis failed", error[-3500:])
             return
+        if Path(output_dir).is_file() and Path(output_dir).suffix.lower() == ".mp4":
+            self.status.setText(f"Clip rendered with audio · {Path(output_dir).name}")
+            self.upload_status.setText(f"Rendered clip saved to {output_dir}")
+            self._play_rendered_clip(Path(output_dir))
+            return
         self.output_dir = Path(output_dir)
         self._show_scene(self.output_dir)
         self.upload_status.setText(
             f"Analysis complete · {len(self.path_data)} paths · click Analyse Image again "
             f"or drop another image")
+
+    def _play_rendered_clip(self, path: Path):
+        dialog = QDialog(self)
+        dialog.setWindowTitle(f"LiSSARA · {path.name}")
+        dialog.resize(900, 600)
+        layout = QVBoxLayout(dialog)
+        video = QVideoWidget(dialog)
+        layout.addWidget(video, 1)
+        controls = QHBoxLayout()
+        play = QPushButton("Pause")
+        close = QPushButton("Close")
+        controls.addWidget(play)
+        controls.addStretch(1)
+        controls.addWidget(close)
+        layout.addLayout(controls)
+        player = QMediaPlayer(dialog)
+        audio = QAudioOutput(dialog)
+        audio.setVolume(1.0)
+        player.setAudioOutput(audio)
+        player.setVideoOutput(video)
+        player.setSource(QUrl.fromLocalFile(str(path.resolve())))
+        play.clicked.connect(lambda: player.pause() if player.isPlaying() else player.play())
+        player.playbackStateChanged.connect(
+            lambda state: play.setText("Pause" if state == QMediaPlayer.PlaybackState.PlayingState
+                                       else "Play"))
+        close.clicked.connect(dialog.accept)
+        dialog.finished.connect(player.stop)
+        player.play()
+        dialog.exec()
 
 
 

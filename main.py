@@ -1,11 +1,5 @@
-"""Lissara unified command-line interface.
-
-A single entry point for the Lissara toolchain: mathematical graph rendering,
-exact scene/line-art SVG export, preview generation, the classical
-raster-to-vector pipeline, and validation/reporting.
-
-Commands delegate to the existing, tested implementations where an entry point
-already exists (``scripts/render_previews.py``, ``run_pipeline.py``,
+"""
+(``scripts/render_previews.py``, ``run_pipeline.py``,
 ``scripts/run_edge_reconstruction.py``); the graph/scene/lineart commands call
 the public ``renderer`` API directly. The ``reconstruct`` command loads the
 reconstruction implementation from ``scripts/run_edge_reconstruction.py`` and
@@ -59,7 +53,7 @@ def _display(path: Path) -> str:
 
 
 def _validate_scene(data, source) -> tuple[float, float, int, int]:
-    """Validate a scene mapping and return ``(width, height, paths, segments)``."""
+    #Validate a scene mapping and return (width, height, paths, segments)
     if not isinstance(data, dict):
         raise ValueError(f"{source}: top-level JSON must be an object")
     width = data.get("width")
@@ -77,7 +71,7 @@ def _validate_scene(data, source) -> tuple[float, float, int, int]:
 
 
 def _svg_stats(path: Path) -> tuple[int, int]:
-    """Return ``(path_count, cubic_command_count)`` for an SVG file."""
+    #Return (path_count, cubic_command_count) for an SVG file.
     root = ET.parse(path).getroot()
     paths = root.findall(SVG_NS + "path")
     cubics = path.read_text(encoding="utf-8").count("C ")
@@ -100,7 +94,7 @@ def _confirm(flag: bool, action: str, files) -> bool:
     return False
 
 
-# -- commands ---------------------------------------------------------------
+# -- commands
 
 def cmd_graph(args) -> int:
     from lissara_equations import make_cubic, make_quadratic

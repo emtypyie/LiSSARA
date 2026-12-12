@@ -62,6 +62,7 @@ from lissara_vectorization import fit_bezier_adaptive
 from lissara_vectorization.edge_tracing import (
     detect_classical_edges,
     filter_edge_paths,
+    smooth_edge_path,
     trace_edge_paths,
 )
 from renderer import (
@@ -319,13 +320,16 @@ def verify_equations(scene, equations):
 
 def _validate_params(*, canny_low, canny_high, aperture_size, blur_sigma,
                      gap_close, gap_tolerance, min_length, frame_margin,
-                     fit_tolerance, max_segments, stroke_width) -> None:
+                     fit_tolerance, max_segments, stroke_width,
+                     path_smoothing) -> None:
     if not (0 <= canny_low < canny_high):
         raise ValueError("Canny thresholds must satisfy 0 <= low < high")
     if aperture_size not in (3, 5, 7):
         raise ValueError("aperture-size must be one of 3, 5, 7")
     if blur_sigma < 0:
         raise ValueError("blur-sigma must be >= 0")
+    if path_smoothing < 0:
+        raise ValueError("path-smoothing must be >= 0")
     if gap_close < 0:
         raise ValueError("gap-close must be >= 0")
     if gap_tolerance < 0:
@@ -366,6 +370,7 @@ def run_reconstruction(
     fit_tolerance: float = 1.5,
     max_segments: int = 24,
     stroke_width: float = 1.25,
+    path_smoothing: float = 0.65,
     force: bool = False,
     write_png=None,
 ):
@@ -386,7 +391,7 @@ def run_reconstruction(
         blur_sigma=blur_sigma, gap_close=gap_close, gap_tolerance=gap_tolerance,
         min_length=min_length, frame_margin=frame_margin,
         fit_tolerance=fit_tolerance, max_segments=max_segments,
-        stroke_width=stroke_width,
+        stroke_width=stroke_width, path_smoothing=path_smoothing,
     )
 
     input_path = Path(input_path)
@@ -446,6 +451,7 @@ def run_reconstruction(
         "min_path_length": min_length,
         "frame_margin": frame_margin,
         "fit_tolerance": fit_tolerance,
+        "path_smoothing": path_smoothing,
         "max_segments_per_path": max_segments,
     }
     scene = MathScene(width=width, height=height, metadata=metadata)
@@ -454,6 +460,7 @@ def run_reconstruction(
     open_count = closed_count = 0
     paths_at_segment_limit = 0
     for index, contour in enumerate(accepted):
+        contour = smooth_edge_path(contour, sigma=path_smoothing)
         points = contour["points"]
         if contour["closed"] and points[-1] != points[0]:
             points = points + [points[0]]
@@ -626,6 +633,7 @@ def run_reconstruction(
         f"Paths that reached max_segments={max_segments}: {paths_at_segment_limit}",
         f"Filtering: min_length={min_length}, frame_margin={frame_margin}px",
         f"Fitting: tolerance={fit_tolerance}px, max_segments={max_segments}",
+        f"Path smoothing: sigma={path_smoothing}px",
         f"Source edge pixels: {int(np.count_nonzero(edges))}",
         f"Line-art SVG: {lineart_paths} paths, {lineart_cubics} cubic C commands",
         f"Scene SVG: {scene_paths} paths, {scene_cubics} cubic C commands",
@@ -705,6 +713,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--min-length", type=float, default=4.0)
     parser.add_argument("--frame-margin", type=int, default=2)
     parser.add_argument("--fit-tolerance", type=float, default=1.5)
+    parser.add_argument("--path-smoothing", type=float, default=0.65,
+                        help="Gaussian smoothing along traced contours in pixels (0 disables)")
     parser.add_argument("--max-segments", type=int, default=24)
     parser.add_argument("--stroke-width", type=float, default=1.25)
     parser.add_argument("--force", action="store_true",
@@ -724,6 +734,7 @@ def main(argv=None) -> int:
             gap_close=args.gap_close, gap_tolerance=args.gap_tolerance,
             min_length=args.min_length, frame_margin=args.frame_margin,
             fit_tolerance=args.fit_tolerance, max_segments=args.max_segments,
+            path_smoothing=args.path_smoothing,
             stroke_width=args.stroke_width, force=args.force,
             write_png=False if args.no_png else None,
         )

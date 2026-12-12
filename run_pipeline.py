@@ -57,7 +57,6 @@ def main():
         # For Bézier paths, sample the curves for rasterization
         pts = []
         for seg in path.segments:
-            cps = seg["control_points"]
             # Sample 10 points per Bézier segment
             for t in [j/10.0 for j in range(11)]:
                 pt = evaluate_bezier(t, seg)

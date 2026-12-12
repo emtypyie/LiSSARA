@@ -1,4 +1,4 @@
-"""Classical edge detection and ordered pixel-graph contour tracing."""
+
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import numpy as np
 
 def detect_classical_edges(gray, low_threshold=50, high_threshold=150,
                            aperture_size=3, blur_sigma=0.0, gap_close=0):
-    """Reproduce the project's Canny baseline with configurable preprocessing."""
+
     if gray.ndim != 2:
         raise ValueError("gray must be a 2D grayscale image")
     if low_threshold < 0 or high_threshold <= low_threshold:
@@ -32,13 +32,7 @@ def detect_classical_edges(gray, low_threshold=50, high_threshold=150,
 
 
 def trace_edge_paths(edge_map, gap_tolerance=0):
-    """Trace each connected edge chain independently, splitting at junctions.
 
-    Returns dictionaries with ordered `(x, y)` points and a `closed` flag.
-    Diagonal links are omitted where an orthogonal link already connects the
-    same pixels, avoiding tiny triangular loops at pixel corners. Branches
-    share their junction endpoint but are never concatenated into one path.
-    """
     if edge_map.ndim != 2:
         raise ValueError("edge_map must be a 2D image")
     if gap_tolerance < 0:
@@ -173,6 +167,36 @@ def trace_edge_paths(edge_map, gap_tolerance=0):
 def path_length(points):
     return sum(math.hypot(x2 - x1, y2 - y1)
                for (x1, y1), (x2, y2) in zip(points, points[1:]))
+
+
+def smooth_edge_path(path, sigma=0.0):
+    """Reduce pixel stair-stepping while retaining endpoints and loop closure.
+
+    ``sigma`` is measured in samples along the traced contour. A value of zero
+    returns the original path unchanged.
+    """
+    if sigma < 0:
+        raise ValueError("sigma must be non-negative")
+    points = path["points"]
+    if sigma == 0 or len(points) < 3:
+        return path
+
+    closed = path.get("closed", False)
+    ring = points[:-1] if closed and points[0] == points[-1] else points
+    if len(ring) < 3:
+        return path
+    values = np.asarray(ring, dtype=np.float32)
+    if closed:
+        extended = np.concatenate((values, values, values), axis=0)
+        filtered = cv2.GaussianBlur(extended[:, None, :], (0, 0), sigmaX=sigma)
+        smoothed = filtered[len(values):2 * len(values), 0, :]
+        smoothed = np.concatenate((smoothed, smoothed[:1]), axis=0)
+    else:
+        filtered = cv2.GaussianBlur(values[:, None, :], (0, 0), sigmaX=sigma,
+                                    borderType=cv2.BORDER_REFLECT_101)
+        smoothed = filtered[:, 0, :]
+        smoothed[0], smoothed[-1] = values[0], values[-1]
+    return {**path, "points": [tuple(map(float, point)) for point in smoothed]}
 
 
 def filter_edge_paths(paths, width, height, min_length=4.0, frame_margin=2,

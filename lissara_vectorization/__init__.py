@@ -15,10 +15,19 @@ import zlib
 
 from lissara_equations import (
     bezier_control_points,
-    evaluate_bezier,
     fit_cubic_segment,
     make_cubic,
 )
+
+__all__ = [
+    "load_image",
+    "normalize_image",
+    "write_png",
+    "bezier_control_points",
+    "fit_bezier_segment",
+    "fit_bezier_adaptive",
+    "contour_to_bezier_paths",
+]
 
 
 def write_png(path, pixels):

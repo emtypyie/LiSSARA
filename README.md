@@ -77,6 +77,8 @@ Open LiSSARA Core and select **Upload Image**. You can choose an image file, dra
 
 Select **Analyse Image** to begin reconstruction.
 
+LiSSARA also accepts MP4, MOV, MKV, AVI, WebM and M4V clips. Select **Render Clip** to trace each frame, smooth the fitted strokes, and create a playable MP4 with the source soundtrack. Clip rendering time depends on its length and resolution.
+
 ### 2. Explore the graph
 
 When analysis finishes, LiSSARA plots the reconstructed curves on its interactive Cartesian graph.
@@ -180,6 +182,10 @@ The number of reconstructed paths and Bézier segments depends on the image and 
 **Current scope:** edge-based line reconstruction and mathematical curve plotting. Flat-colour region segmentation and flat-colour reconstruction are not included in the current version and may be explored in a later release.
 
 ## Project
+
+## Desktop builds
+
+Pull requests run the test suite and build Windows and Linux x64 desktop apps in GitHub Actions. Pushing a version tag such as `v1.2.0` creates a GitHub release with both downloads attached.
 
 **LiSSARA Core**  
 Mathematical Reconstruction of Illustrations
