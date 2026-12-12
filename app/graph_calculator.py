@@ -2143,7 +2143,8 @@ class LissaraGraphCalculator(QMainWindow):
         self._worker = ReconstructionWorker(self.input_path, out)
         self._worker.moveToThread(self._thread)
         self._thread.started.connect(self._worker.run)
-        self._worker.progress.connect(self._clip_progress)
+        if hasattr(self._worker, "progress"):
+            self._worker.progress.connect(self._clip_progress)
         self._worker.finished.connect(self._analysis_finished)
         self._worker.finished.connect(self._thread.quit)
         self._thread.finished.connect(self._worker.deleteLater)

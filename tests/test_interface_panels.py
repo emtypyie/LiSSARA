@@ -97,7 +97,7 @@ def test_application_title_is_centred_in_window(qapp):
 
 
 def test_graph_options_survive_the_refactor(window):
-    assert window.upload_button.text() == "Upload Image"
+    assert window.upload_button.text() == "Upload Media"
     assert window.analyse_button.text() == "Analyse"
     assert window.fit_button.text() == "Fit View"
     assert window.reset_button.text() == "Reset View"
